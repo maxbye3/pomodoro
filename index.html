@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#34495e">
+  <meta name="description" content="45 minutes to focus. 15 minutes to recharge. A little timer with tomato stamps for your calendar.">
+  <title>Little Focus · Pomodoro</title>
+  <link rel="icon" href="assets/tomato.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <nav class="nav" aria-label="Main navigation">
+      <a class="brand" href="./"><img src="assets/tomato.svg" width="28" height="28" alt="">Little Focus</a>
+      <div class="navlinks"><a href="https://maxbye.co/japanese/">Japanese</a><a href="https://maxbye.co/cal/">Calendar</a><a href="https://maxbye.co/todos/">To-dos</a><a class="active" href="./" aria-current="page">Pomodoro</a></div>
+      <span class="nav-note">ONE THING AT A TIME</span>
+    </nav>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <div><p class="eyebrow">A LITTLE FOCUS. A PROPER BREAK.</p><h1>Find your rhythm.</h1><p class="subtext">Work for 45. Rest for 15. Let the color keep time.</p></div>
+      <a class="calendar-link" href="https://maxbye.co/cal/"><span aria-hidden="true">▦</span> Your calendar</a>
+    </div>
+    <div class="layout">
+      <section class="timer-card" aria-labelledby="timer-heading">
+        <div class="phase-tabs" aria-label="Cycle schedule"><span id="work-tab" class="phase-tab current"><span class="step-dot"></span>Focus <strong>45 min</strong></span><span id="break-tab" class="phase-tab"><span class="step-dot"></span>Break <strong>15 min</strong></span></div>
+        <div class="timer-face" id="timer-face" style="--level:100%;--tint:1">
+          <div class="color-fill" aria-hidden="true"></div>
+          <div class="face-content"><p class="timer-heading" id="timer-heading">A little space to focus</p><div class="time" id="time" role="timer" aria-label="45 minutes remaining">45:00</div><p class="phase-caption" id="phase-caption">The color slowly fades down as you work.</p><div class="face-tag" id="face-tag">45 MINUTES · ONE THING</div></div>
+          <span class="edge-label" aria-hidden="true" id="edge-label">BREATHE. BEGIN.</span>
+        </div>
+        <div class="timer-controls"><button class="btn btn-primary" id="start" type="button"><span id="start-icon" aria-hidden="true">▶</span> <span id="start-label">Start focus</span></button><button class="btn btn-quiet" id="reset" type="button" disabled>Reset</button></div>
+        <div class="timer-bottom"><span id="next-step">Next up: a 15-minute break, automatically.</span><label class="sound-toggle"><input type="checkbox" id="sound" checked> Gentle chime</label></div>
+        <p class="sr-only" id="announcement" role="status" aria-live="polite"></p>
+      </section>
+      <aside class="right-column">
+        <section class="day-card" aria-labelledby="today-heading"><div class="card-heading"><h2 id="today-heading">Your little wins</h2><span id="today-date"></span></div><div class="tomato-total"><img src="assets/tomato.svg" width="52" height="52" alt="Tomatoes"><strong id="tomato-count">0</strong><span>tomatoes<br>today</span></div><div class="stats"><div><strong id="focus-hours">0</strong><span>focus hours</span></div><div><strong id="cycle-count">0</strong><span>full cycles</span></div></div><p class="stat-explanation">One tomato = 45 minutes of focus.<br>One full cycle = 45 work + 15 rest.</p><div class="save-status" id="save-status" role="status">Connecting to your calendar…</div><button class="text-button" type="button" id="owner-login">I am max · Sign in</button></section>
+        <section class="rhythm-card"><span class="eyebrow">DOWN. THEN BACK UP.</span><div class="rhythm-visual" aria-hidden="true"><div class="mini-work"></div><div class="mini-break"></div></div><div class="rhythm-labels"><span><strong>45 min</strong> · Focus</span><span><strong>15 min</strong> · Recharge</span></div><p>The color empties while you work and fills back up while you rest. Your next focus starts when you’re ready.</p></section>
+      </aside>
+    </div>
+    <section class="history-card" aria-labelledby="history-heading"><div class="history-heading"><div><p class="eyebrow">SMALL STEPS ADD UP</p><h2 id="history-heading">A week of focus</h2></div><span class="week-total" id="week-total">0 focus hours this week</span></div><div class="week" id="week"></div><p class="history-note" id="history-note">Tomatoes appear here and in your calendar after they’re saved.</p></section>
+    <p class="storage-error" id="storage-error" role="alert" hidden></p>
+    <footer class="footer"><span>Little Focus · Part of your daily practice</span><span>45 minutes in. 15 minutes out.</span></footer>
+  </main>
+</body>
+</html>
