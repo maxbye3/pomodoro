@@ -67,25 +67,19 @@ export function validCloudState(value) {
     && validTimer(value.timer) && typeof value.sound === 'boolean';
 }
 
-// The timer transition and any earned tomato are one atomic Firestore write.
-// A stale device must reload the current revision before changing the timer.
-export function timerPatch(current, { revision, action, now, id, sound, initial }) {
-  const saved = current.pomodoroState;
-  if (saved && !validCloudState(saved)) throw new Error('Invalid saved timer');
-  if ((saved?.revision || 0) !== revision) {
-    throw Object.assign(new Error('Timer changed on another device'), { code: 'state-conflict' });
-  }
-  const previous = saved || { timer: validTimer(initial?.timer) ? initial.timer : freshTimer(), sound: initial?.sound !== false };
-  const { timer, events } = advance(previous.timer, now);
-  const next = { timer, sound: previous.sound };
-  if (action === 'toggle') next.timer = toggle(timer, now, id);
-  else if (action === 'reset') next.timer = freshTimer();
-  else if (action === 'sound') next.sound = sound === true;
-  else if (action !== 'initialize' && action !== 'tick') throw new Error('Invalid timer action');
-  if (!validTimer(next.timer)) throw new Error('Invalid timer');
-  if (action === 'tick' && !events.length) return null;
-  const sessions = {};
-  for (const { type, ...event } of events) sessions[event.id] = { ...sessions[event.id], ...event };
-  const session = Object.values(sessions)[0];
-  return { ...(session ? calendarPatch(current, session) : {}), pomodoroState: { ...next, revision: revision + 1 } };
+export function completedRound(session) {
+  try { calendarPatch({}, session); } catch { return false; }
+  return Number.isFinite(session.cycleCompletedAt) && session.cycleCompletedAt >= session.completedAt + BREAK;
+}
+
+// Only a full 45-minute focus + 15-minute break can produce a Firebase patch.
+export function roundPatch(current, session) {
+  if (!completedRound(session)) throw new Error('Round is not complete');
+  const patch = calendarPatch(current, session);
+  if (!patch) return null;
+  return { ...patch, pomodoroState: {
+    revision: (Number.isSafeInteger(current.pomodoroState?.revision) ? current.pomodoroState.revision : 0) + 1,
+    timer: { phase: 'break', status: 'complete', remaining: 0, deadline: null, id: session.id, workCompletedAt: session.completedAt },
+    sound: true,
+  } };
 }

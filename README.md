@@ -1,40 +1,40 @@
 # Little Focus
 
-A Flat UI Pomodoro timer for [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/). Matches Little List’s Lato type, teal/navy palette and flat cards. Static HTML, CSS and JavaScript; no build step.
+A minimal Flat UI Pomodoro timer at [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/): the timer, Start/Pause/Resume and Reset.
 
-- 45 minutes of focus drains and fades the teal panel. The following 15-minute break automatically fills it back up. Start the next focus manually.
-- The page shows only the timer, Start focus and Reset. Start also handles pause/resume and Firebase sign-in or reconnection. A gentle chime follows the saved preference. Reset never removes previously earned tomatoes.
-- Absolute deadlines survive background tabs, sleep and reload. The same Firebase timer is restored on every signed-in device. Closing the page does not pause it. Elapsed time can complete the current cycle, but never creates extra cycles.
-- One completed work session earns one tomato and 0.75 focus hours. A full work + break cycle increments the full cycle count. Break time is excluded from focus hours. Sessions belong to the local date on which the work finished, including a break that crosses midnight.
+## Timing and alerts
 
-## Firebase is authoritative
+- Focus for 45 minutes as the teal color drains, then automatically take a 15-minute break as it fills. Start the next focus manually.
+- Absolute wall-clock deadlines keep elapsed time correct through screen lock, background tabs, suspended callbacks and reload. Closing the screen does not pause the clock. Reopening catches up the current round, without creating additional rounds for time away.
+- Start unlocks audio and schedules a gentle seven-second synthesized gong at the work deadline using the audio clock. A short double vibration is attempted when the 45-minute work period ends. Pause and Reset cancel a scheduled gong; Resume reschedules it from the new deadline. A handled work alert is remembered to prevent repeats on reload.
+- Mobile OS restrictions still apply. A browser may suspend audio or JavaScript with the screen locked; the pending gong catches up when the page can resume. Vibration depends on hardware and browser support, and may be rejected while hidden. This static website cannot guarantee a native lock-screen alarm. See [MDN audio interruption](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state) and [Vibration API support](https://developer.mozilla.org/en-US/docs/Web/API/Vibration_API).
 
-Uses Firebase project `maxbye-b0852`, the verified owner `maxbye@gmail.com`, and document `calendar/calendar`. On the same domain, Firebase remembers the account used by `/cal/` and `/japanese/`. Use **Sign in to start** when needed. Signed-out pages cannot read private history or start an unsaved timer. Existing calendar owner rules apply; no new public write access is needed.
+## Save only completed rounds to Firebase
 
-Start, pause, resume and reset save automatically in server-confirmed transactions. Firebase snapshots update other devices. Revisions prevent a stale device from silently overwriting a newer timer. Work and break transitions update the timer, session records, tomato stamps and hour totals in the same transaction. Session IDs prevent duplicate credit when multiple devices observe the same deadline.
+**One Firebase write after the entire 45 + 15 minute round.** Opening, signing in, starting, ticking, pausing, resuming, resetting and finishing the work portion do not write to Firebase. There is no periodic Firebase polling or calendar listener. Reads happen on owner sign-in/reconnection and when confirming a completed-round transaction.
 
-Offline, the last confirmed timer continues visually from its saved deadline. Start/pause/reset/preferences wait for a connection. Completed time appears in saved totals after reconnection and server confirmation. Rejected writes preserve the confirmed timer and display an error; **Reconnect** retries. No action reports a successful save from browser storage.
+The active timer and pending completed rounds live in browser storage `little-focus-rounds-v3`. This enables screen-lock and reload recovery without cloud writes during a round. Active timers are local to this browser; completed history is shared through Firebase and the calendar. The v1 recovery record is left intact. On upgrade, a valid existing cloud timer or old local timer can be restored once when no v3 timer exists, without writing an initialization record.
 
-On the first owner load, if Firebase has no `pomodoroState`, a valid timer and sound preference from the previous browser version migrate once. Previously queued tomatoes are recovered with their original session IDs. An existing Firebase timer always takes precedence over stale local state. New timer progress is not written to localStorage. Old browser records remain available for recovery; confirmed queue entries are pruned, and a local migration marker prevents repeatedly importing an old timer.
-
-Writes merge these fields, preserving other practice stamps, counts and capsules:
+At the end of the break, a transaction saves one tomato, 45 focus minutes and one completed cycle to Firebase project `maxbye-b0852`, document `calendar/calendar`. It also records the completed timer as the last saved cloud state. Existing calendar stamps, practice counts, capsules and sessions are preserved. Unique session IDs make reconnects and retries idempotent. An earlier version's already-credited 45-minute work session is not counted again when its break finishes.
 
 ```
-pomodoroState = { revision, timer: { phase, status, remaining, deadline, id, workCompletedAt }, sound }
-pomodoroSessions.<session UUID> = { id, date, completedAt, workMinutes: 45, cycleCompletedAt? }
+pomodoroSessions.<UUID> = { id, date, completedAt, workMinutes: 45, cycleCompletedAt }
 stamps.pomodoro.<YYYY-MM-DD> = true
-dailyCounts.<YYYY-MM-DD>.pomodoroMinutes = total completed focus minutes
-dailyCounts.<YYYY-MM-DD>.pomodoroCycles = total completed work + break cycles
+dailyCounts.<YYYY-MM-DD>.pomodoroMinutes = total focus minutes from saved rounds
+dailyCounts.<YYYY-MM-DD>.pomodoroCycles = total completed rounds
+pomodoroState = { revision, timer: <last completed round>, sound: true }
 ```
 
-The calendar’s month and week views show a tomato and focus-hour counter. Full cycle counts are attributed to the work-completion day. No database write is needed every second: countdowns derive from the saved absolute deadline.
+The day is the local date on which work finished. One complete round adds 0.75 focus hours and one full cycle (one hour including rest). An abandoned partial round is not saved. Previously confirmed history is never removed by Reset.
+
+**Sign in to start** uses the verified owner `maxbye@gmail.com`; the same Firebase account is shared with `/cal/` and `/japanese/`. The signed-out page cannot read private history. If offline or denied, completed rounds remain locally queued until a successful server-confirmed save. Reconnecting to the network or returning to the page retries; Start/Pause also reconnects an interrupted owner session. No save is reported as successful from local storage alone.
 
 ## Run and verify
 
-`npm start` serves http://localhost:4173. `npm test` tests deadlines, transitions, pause/resume, midnight attribution, color levels, atomic calendar updates and stale-device revision conflicts. Browser tests exercise a shared simulated Firebase database across independent device contexts: install Playwright, then run `node tests/browser.cjs` (optionally set `PLAYWRIGHT_MODULE` to an existing installation). They cover reloads without browser storage, preference sync, owner-only access, offline recovery, rejected writes and one-time legacy migration. They never write production calendar data. Actual production owner permissions require a signed-in check.
+`npm start` serves http://localhost:4173. `npm test` verifies clock transitions, color, complete-round validation, idempotent counts, gong scheduling/cancellation and interrupted-audio recovery. Install Playwright and run `node tests/browser.cjs`, or set `PLAYWRIGHT_MODULE` to an existing installation. Browser tests use a simulated Firebase SDK to count actual transaction writes: zero writes through work/break/countdown and controls, exactly one at round completion, with reload/screen-suspension catch-up, vibration calls, offline recovery, failures and the minimal UI. Tests do not write private production data; actual owner permissions require owner sign-in. Physical lock-screen behavior requires testing on the target phone.
 
-## GitHub Pages
+## Publish
 
-Source lives in `maxbye3/pomodoro`. The `maxbye3/max-game` **Deploy game** workflow checks out this repo and packages its static files under `/pomodoro/` on the shared GitHub Pages domain. Push `main` here, then run **Deploy game** in `max-game` to republish. Do not assign this repo the root `maxbye.co` custom domain.
+Source: `maxbye3/pomodoro`. After pushing main, run **Deploy game** in `maxbye3/max-game`, whose GitHub Pages build packages this repo under `/pomodoro/` on the shared domain. Do not assign this repo the root `maxbye.co` custom domain.
 
-Fonts: Lato, from the existing Flat UI preview. See `assets/LATO-OFL.txt`. Flat UI’s MIT license is included in `assets/FONT-LICENSE`.
+Lato fonts use `assets/LATO-OFL.txt`; Flat UI's MIT license is in `assets/FONT-LICENSE`.

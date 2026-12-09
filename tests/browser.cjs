@@ -50,7 +50,7 @@ async function setup(browser, db, { user = owner, time = START, legacy } = {}) {
   });
   await context.route('https://www.gstatic.com/firebasejs/**', route => route.fulfill({ contentType: 'text/javascript', body: modules[route.request().url().split('/').pop()] || '' }));
   await context.addInitScript(({ user, legacy }) => {
-    window.testAuth = { currentUser: user };
+    window.testAuth = { currentUser: user }; window.workAlerts = []; window.vibrations = []; Object.defineProperty(navigator, 'vibrate', {configurable:true,value:pattern=>{window.vibrations.push(pattern);return true;}}); window.addEventListener('pomodoro:work-alert', event=>window.workAlerts.push(event.detail.id));
     if (legacy && !localStorage.getItem('little-focus-v1')) localStorage.setItem('little-focus-v1', JSON.stringify(legacy));
   }, { user, legacy });
   const page = await context.newPage(), errors = [];
@@ -62,102 +62,95 @@ async function setup(browser, db, { user = owner, time = START, legacy } = {}) {
   return { page, context, errors };
 }
 async function ready(page) {
-  await page.waitForFunction(() => document.querySelector('#save-status').textContent === 'Saved to Firebase.' && !document.querySelector('#start').disabled && document.querySelector('#start-label').textContent !== 'Loading…');
+  await page.waitForFunction(() => !document.querySelector('#save-status').textContent.includes('Loading') && !document.querySelector('#save-status').textContent.includes('Saving completed') && document.querySelector('#start-label').textContent !== 'Sign in to start');
 }
 async function action(page, selector) { await page.click(selector); await ready(page); }
+async function waitDatabase(db, check) { const deadline=Date.now()+15000; while(!check(db.data)) { if(Date.now()>deadline)throw Error('Database condition did not become true: '+JSON.stringify(db.data));await new Promise(resolve=>setTimeout(resolve,20)); } }
 async function expectTime(page, clock) { await page.waitForFunction(clock => document.querySelector('#time').textContent === clock, clock); }
 (async () => {
   const browser = await chromium.launch({ headless: true });
   fs.mkdirSync('.checks', { recursive: true });
   try {
-    const db = database({ stamps:{kanji:{'2026-12-08':true}}, dailyCounts:{'2026-12-08':{kanji:8}}, capsules:{rewards:{keep:true}} });
-    const app = await setup(browser, db), { page } = app;
-    assert.equal(await page.locator('#time').textContent(), '45:00');
-    await action(page, '#start'); assert.equal(db.data.pomodoroState.timer.status, 'running');
-    await page.clock.fastForward(WORK / 2); await expectTime(page, '22:30');
-    assert.equal(await page.locator('#timer-face').evaluate(e => e.style.getPropertyValue('--tint')), '0.5');
-    await action(page, '#start'); assert.equal(db.data.pomodoroState.timer.status, 'paused');
-    await page.clock.fastForward(10 * 60000); await expectTime(page, '22:30');
-    await action(page, '#start'); await page.clock.fastForward(WORK / 2);
-    await page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroMinutes === 45); await ready(page);
-    await expectTime(page, '15:00');
-    assert.equal(db.data.pomodoroState.timer.phase, 'break');
-    assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes, 45);
-    assert.equal(db.data.dailyCounts['2026-12-08'].kanji, 8); assert.equal(db.data.stamps.kanji['2026-12-08'], true); assert.equal(db.data.capsules.rewards.keep, true);
-    // Clear browser storage: Firebase must restore both timer and preference by itself.
-    db.data.pomodoroState.sound = false; db.version++; await page.evaluate(() => window.testRefresh()); await ready(page);
-    await page.evaluate(() => localStorage.clear()); await page.reload(); await ready(page); await expectTime(page, '15:00');
-    assert.equal(db.data.pomodoroState.sound, false);
-    await page.clock.fastForward(BREAK / 2); await expectTime(page, '07:30');
-    assert.equal(await page.locator('#timer-face').evaluate(e => e.style.getPropertyValue('--tint')), '0.5');
-    await page.clock.fastForward(BREAK / 2);
-    await page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroCycles === 1); await ready(page);
-    assert.equal(db.data.pomodoroState.timer.status, 'complete');
-    await page.clock.fastForward(10 * WORK); assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes, 45);
-    await action(page, '#reset'); assert.equal(db.data.pomodoroState.timer.status, 'ready');
-    await expectTime(page, '45:00'); assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
-    for (const width of [320,390,768,1280]) {
+    const db=database({stamps:{kanji:{'2026-12-08':true}},dailyCounts:{'2026-12-08':{kanji:8}},capsules:{rewards:{keep:true}}});
+    const app=await setup(browser,db), {page}=app;
+    assert.equal(db.writes,0,'opening the timer does not write to Firebase');
+    const reads=db.reads;
+    await action(page,'#start');await page.clock.fastForward(10000);
+    assert.equal(db.writes,0);assert.equal(db.reads,reads,'countdown ticks do not read Firebase either');
+    await action(page,'#start');await page.clock.fastForward(60000);await expectTime(page,'44:50');
+    await action(page,'#start');await page.clock.fastForward(WORK-10000);
+    await expectTime(page,'15:00');
+    assert.equal(db.writes,0,'45-minute boundary only starts the break and alarm');
+    assert.equal(await page.evaluate(()=>window.workAlerts.length),1);
+    assert.deepEqual(await page.evaluate(()=>window.vibrations.filter(Array.isArray)),[[100,80,100]]);
+    await page.clock.fastForward(BREAK-1000);await expectTime(page,'00:01');
+    assert.equal(db.writes,0,'no save before the break ends');
+    await page.clock.fastForward(1000);
+    await waitDatabase(db,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===1);
+    await ready(page);
+    assert.equal(db.writes,1,'exactly one transaction for the full round');
+    assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
+    assert.equal(db.data.dailyCounts['2026-12-08'].kanji,8);assert.equal(db.data.stamps.kanji['2026-12-08'],true);assert.equal(db.data.capsules.rewards.keep,true);
+    await page.clock.fastForward(10*WORK);await action(page,'#reset');
+    assert.equal(db.writes,1,'idle time and reset do not write');
+    await page.reload();await ready(page);await expectTime(page,'45:00');
+    assert.equal(db.writes,1,'reload does not re-save the round');
+    for(const width of [320,390,768,1280]){
       await page.setViewportSize({width,height:900});
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Overflow at ${width}`);
-      assert.equal(await page.locator('button:visible').count(), 2);
-      assert.equal(await page.locator('header, nav, h1, h2, aside, footer').count(), 0);
-      assert.equal((await page.locator('.timer-face').innerText()).trim(), '45:00');
-      await page.screenshot({path:`.checks/minimal-${width}.png`});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      assert.equal(await page.locator('button:visible').count(),2);
+      assert.equal(await page.locator('header,nav,h1,h2,aside,footer').count(),0);
     }
-    assert.deepEqual(app.errors, []); await app.context.close();
-    console.log('PASS: start/pause/resume/reset, atomic tomatoes and full cycles, color levels, Firebase-only reload/preferences, calendar preservation, mobile layouts.');
+    assert.deepEqual(app.errors,[]);await app.context.close();
+    console.log('PASS: zero countdown/start/pause/reset/45-minute writes or periodic reads; one save after 45 + 15; gong/vibration once; calendar preserved; minimal mobile UI intact.');
 
-    const shared = database();
-    const first = await setup(browser, shared); await action(first.page, '#start');
-    await first.page.clock.fastForward(WORK / 2); await expectTime(first.page, '22:30');
-    const second = await setup(browser, shared, {time:new Date(START.getTime()+WORK/2)});
-    await expectTime(second.page, '22:30'); await action(second.page, '#start');
-    await first.page.evaluate(() => window.testRefresh()); await expectTime(first.page, '22:30');
-    assert.equal(await first.page.locator('#start-label').textContent(), 'Resume');
-    // First device is now stale: second resets, first's pause/resume must not resurrect the timer.
-    await action(second.page, '#reset');
-    await action(first.page, '#start'); await expectTime(first.page, '45:00');
-    assert.equal(shared.data.pomodoroState.timer.status, 'ready');
-    assert.equal(shared.data.pomodoroSessions, undefined);
-    assert.deepEqual(first.errors, []); assert.deepEqual(second.errors, []);
-    await first.context.close(); await second.context.close();
-    console.log('PASS: a second device restores the same timer, live snapshots update the first, and stale-device actions cannot overwrite a newer reset.');
+    const sleepDB=database(),sleep=await setup(browser,sleepDB);
+    await action(sleep.page,'#start');
+    // Freeze callbacks while advancing wall-clock time, like a screen-locked browser.
+    await sleep.page.clock.setSystemTime(new Date(START.getTime()+WORK+5*60000+1000));
+    await sleep.page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await expectTime(sleep.page,'10:00');
+    assert.equal(sleepDB.writes,0);assert.equal(await sleep.page.evaluate(()=>window.workAlerts.length),1);
+    await sleep.page.reload();await ready(sleep.page);await expectTime(sleep.page,'10:00');
+    assert.equal(sleepDB.writes,0);assert.equal(await sleep.page.evaluate(()=>window.workAlerts.length),0,'a reload does not repeat the work alarm');
+    await sleep.page.clock.setSystemTime(new Date(START.getTime()+WORK+BREAK+1000));
+    await sleep.page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    await waitDatabase(sleepDB,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===1);
+    await sleep.page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await sleep.page.clock.runFor(2000);assert.equal(sleepDB.writes,1);
+    assert.deepEqual(sleep.errors,[]);await sleep.context.close();
+    console.log('PASS: clock stays accurate when callbacks stop; screen-return/reload catches up correctly and saves the completed round once.');
 
-    const signedOutDB = database({secret:'owner history'}), signedOut = await setup(browser,signedOutDB,{user:null});
-    assert.equal(signedOutDB.reads, 0); assert.equal(signedOutDB.writes, 0);
-    assert.equal(await signedOut.page.locator('#start-label').textContent(), 'Sign in to start');
-    await action(signedOut.page, '#start');
-    assert.equal(signedOutDB.data.pomodoroState.timer.status, 'ready');
-    assert.deepEqual(signedOut.errors, []); await signedOut.context.close();
-    console.log('PASS: signed-out pages do not read private data or create device-only timers; sign-in initializes Firebase.');
+    const offlineDB=database(),offline=await setup(browser,offlineDB);
+    await action(offline.page,'#start');await offline.context.setOffline(true);
+    await offline.page.clock.fastForward(WORK+BREAK);await expectTime(offline.page,'00:00');
+    assert.equal(offlineDB.writes,0);
+    await offline.context.setOffline(false);
+    await waitDatabase(offlineDB,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===1);
+    assert.equal(offlineDB.writes,1);await offline.page.reload();await ready(offline.page);assert.equal(offlineDB.writes,1);
+    assert.deepEqual(offline.errors,[]);await offline.context.close();
+    console.log('PASS: a fully completed offline round waits for reconnect, then saves once without replay on reload.');
 
-    const rejectedDB = database(), rejected = await setup(browser,rejectedDB);
-    rejectedDB.denyWrites=true;
-    await rejected.page.click('#start');
-    await rejected.page.waitForFunction(() => document.querySelector('#save-status').textContent.includes('denied'));
-    assert.equal(rejectedDB.data.pomodoroState.timer.status, 'ready'); await expectTime(rejected.page, '45:00');
-    rejectedDB.denyWrites=false; await action(rejected.page, '#start'); await action(rejected.page, '#start');
-    await rejected.context.setOffline(true); await rejected.page.clock.fastForward(WORK+BREAK);
-    await expectTime(rejected.page, '00:00');
-    assert.equal(rejectedDB.data.dailyCounts, undefined); assert.equal(rejectedDB.data.pomodoroState.timer.status, 'running');
-    await rejected.context.setOffline(false);
-    await rejected.page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroCycles === 1); await ready(rejected.page);
-    assert.equal(rejectedDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
-    assert.equal(Object.keys(rejectedDB.data.pomodoroSessions).length,1);
-    assert.deepEqual(rejected.errors, []); await rejected.context.close();
-    console.log('PASS: denied saves retain the confirmed state; offline elapsed time is credited exactly once after reconnecting.');
+    const deniedDB=database(),denied=await setup(browser,deniedDB);
+    await action(denied.page,'#start');deniedDB.denyWrites=true;
+    await denied.page.clock.fastForward(WORK+BREAK);
+    await denied.page.waitForFunction(()=>document.querySelector('#save-status').textContent.includes('denied'));
+    assert.equal(deniedDB.writes,0);assert.equal(deniedDB.data.dailyCounts,undefined);
+    await denied.page.clock.runFor(10000);assert.equal(deniedDB.writes,0);
+    deniedDB.denyWrites=false;await denied.context.setOffline(true);await denied.context.setOffline(false);
+    await waitDatabase(deniedDB,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===1);
+    assert.equal(deniedDB.writes,1);assert.deepEqual(denied.errors,[]);await denied.context.close();
+    console.log('PASS: a failed completed-round save stays recoverable and retries after reconnect without duplicate credit.');
 
-    const legacyID='legacy-tomato';
-    const legacySession={id:legacyID,date:'2026-12-08',completedAt:START.getTime()-60000,workMinutes:45};
-    const legacyDB=database(), legacy=await setup(browser,legacyDB,{legacy:{timer:{phase:'break',status:'paused',remaining:BREAK,deadline:null,id:legacyID,workCompletedAt:legacySession.completedAt},sound:false,pending:{[legacyID]:legacySession}}});
-    await legacy.page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroMinutes === 45); await ready(legacy.page);
-    assert.equal(legacyDB.data.pomodoroState.timer.phase,'break'); assert.equal(legacyDB.data.pomodoroState.sound,false);
-    assert.equal(legacyDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
-    const authoritative=structuredClone(legacyDB.data.pomodoroState);
-    await legacy.page.evaluate(() => localStorage.setItem('little-focus-v1',JSON.stringify({timer:{phase:'work',status:'ready',remaining:2700000,deadline:null,id:null},sound:true})));
-    await legacy.page.reload();await ready(legacy.page);
-    assert.deepEqual(legacyDB.data.pomodoroState,authoritative);
-    assert.deepEqual(legacy.errors, []);await legacy.context.close();
-    console.log('PASS: an unsaved legacy timer and tomato migrate once; subsequent stale browser state never overwrites Firebase.');
+    const partialDB=database(),partial=await setup(browser,partialDB);
+    await action(partial.page,'#start');await partial.page.clock.fastForward(WORK);await expectTime(partial.page,'15:00');
+    await action(partial.page,'#reset');await partial.page.clock.fastForward(BREAK);
+    assert.equal(partialDB.writes,0,'resetting partway through the break does not save an incomplete round');
+    assert.deepEqual(partial.errors,[]);await partial.context.close();
+    const guestDB=database({secret:'owner'}),guest=await setup(browser,guestDB,{user:null});
+    assert.equal(guestDB.reads,0);assert.equal(guestDB.writes,0);
+    await action(guest.page,'#start');assert.equal(guestDB.writes,0,'sign-in alone does not save a timer');
+    assert.deepEqual(guest.errors,[]);await guest.context.close();
+    console.log('PASS: incomplete rounds are not saved; signed-out privacy and sign-in are preserved without eager Firebase writes.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });
