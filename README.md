@@ -4,29 +4,34 @@ A Flat UI Pomodoro timer for [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/).
 
 - 45 minutes of focus drains and fades the teal panel. The following 15-minute break automatically fills it back up. Start the next focus manually.
 - Pause/resume, reset and an optional gentle chime. Reset never removes previously earned tomatoes.
-- Absolute deadlines survive background tabs, sleep and reload. One timer is shared between tabs on this browser. Closing the page does not pause it. Elapsed time can complete the current cycle, but never creates extra cycles.
+- Absolute deadlines survive background tabs, sleep and reload. The same Firebase timer is restored on every signed-in device. Closing the page does not pause it. Elapsed time can complete the current cycle, but never creates extra cycles.
 - One completed work session earns one tomato and 0.75 focus hours. A full work + break cycle increments the full cycle count. Break time is excluded from focus hours. Sessions belong to the local date on which the work finished, including a break that crosses midnight.
 
-## Calendar and sign-in
+## Firebase is authoritative
 
-Uses the existing Firebase project `maxbye-b0852`, owner `maxbye@gmail.com`, and document `calendar/calendar`. On the same domain, Firebase remembers the account used by `/cal/` and `/japanese/`. Otherwise use **I am max · Sign in**. The existing calendar owner rules apply; no new public write access is needed.
+Uses Firebase project `maxbye-b0852`, the verified owner `maxbye@gmail.com`, and document `calendar/calendar`. On the same domain, Firebase remembers the account used by `/cal/` and `/japanese/`. Use **I am max · Sign in** or **Sign in to start** when needed. Signed-out pages cannot read private history or start an unsaved timer. Existing calendar owner rules apply; no new public write access is needed.
 
-Completed sessions wait in `little-focus-v1` browser storage until the owner is signed in and a server-confirmed transaction succeeds. Pending tomatoes are explicitly labelled and excluded from saved calendar totals. Failed writes retain the queue. Retry with **Reconnect**, or reconnect to the network. Private calendar history is only loaded for the verified owner. Browser storage holds only this browser’s current timer, preferences and pending sessions; confirmed calendar history is not copied there.
+Start, pause, resume, reset and sound preferences save automatically in server-confirmed transactions. Firebase snapshots update other devices. Revisions prevent a stale device from silently overwriting a newer timer. Work and break transitions update the timer, session records, tomato stamps and hour totals in the same transaction. Session IDs prevent duplicate credit when multiple devices observe the same deadline.
+
+Offline, the last confirmed timer continues visually from its saved deadline. Start/pause/reset/preferences wait for a connection. Completed time appears in saved totals after reconnection and server confirmation. Rejected writes preserve the confirmed timer and display an error; **Reconnect** retries. No action reports a successful save from browser storage.
+
+On the first owner load, if Firebase has no `pomodoroState`, a valid timer and sound preference from the previous browser version migrate once. Previously queued tomatoes are recovered with their original session IDs. An existing Firebase timer always takes precedence over stale local state. New timer progress is not written to localStorage. Old browser records remain available for recovery; confirmed queue entries are pruned, and a local migration marker prevents repeatedly importing an old timer.
 
 Writes merge these fields, preserving other practice stamps, counts and capsules:
 
 ```
+pomodoroState = { revision, timer: { phase, status, remaining, deadline, id, workCompletedAt }, sound }
 pomodoroSessions.<session UUID> = { id, date, completedAt, workMinutes: 45, cycleCompletedAt? }
 stamps.pomodoro.<YYYY-MM-DD> = true
 dailyCounts.<YYYY-MM-DD>.pomodoroMinutes = total completed focus minutes
 dailyCounts.<YYYY-MM-DD>.pomodoroCycles = total completed work + break cycles
 ```
 
-Session IDs make work and break completion retries idempotent across tabs and devices. The calendar’s month and week views show a tomato and focus-hour counter. Full cycle counts are attributed to the work-completion day.
+The calendar’s month and week views show a tomato and focus-hour counter. Full cycle counts are attributed to the work-completion day. No database write is needed every second: countdowns derive from the saved absolute deadline.
 
 ## Run and verify
 
-`npm start` serves http://localhost:4173. `npm test` tests deadlines, transitions, pause/resume, midnight attribution, color levels and idempotent calendar patches. Browser tests use a simulated Firebase SDK and never write production calendar data: install Playwright, then run `node tests/browser.cjs` (optionally set `PLAYWRIGHT_MODULE` to an existing installation). Production owner permissions still require a signed-in check.
+`npm start` serves http://localhost:4173. `npm test` tests deadlines, transitions, pause/resume, midnight attribution, color levels, atomic calendar updates and stale-device revision conflicts. Browser tests exercise a shared simulated Firebase database across independent device contexts: install Playwright, then run `node tests/browser.cjs` (optionally set `PLAYWRIGHT_MODULE` to an existing installation). They cover reloads without browser storage, preference sync, owner-only access, offline recovery, rejected writes and one-time legacy migration. They never write production calendar data. Actual production owner permissions require a signed-in check.
 
 ## GitHub Pages
 

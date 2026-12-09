@@ -1,44 +1,19 @@
-import { WORK, BREAK, freshTimer, validTimer, remainingTime, advance, toggle, colorLevel, dateKey } from './timer.js';
+import { freshTimer, validTimer, validCloudState, calendarPatch, remainingTime, advance, colorLevel, dateKey } from './timer.js?v=firebase-2';
 
 const $ = selector => document.querySelector(selector);
 const STORAGE = 'little-focus-v1';
-let memory = { timer: freshTimer(), pending: {}, sound: true };
-let cloudData = {}, cloud, syncing = false, audio, lastDay, lastPhase;
-let cloudText = 'Connecting to your calendar…', cloudStatus = {};
+let memory = { timer: freshTimer(), sound: true };
+let cloudData = {}, cloud, syncing = false, updating = false, audio, lastDay, lastPhase, requestedSound;
+let cloudText = 'Connecting to Firebase…', cloudStatus = {};
 const hours = minutes => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(minutes / 60);
 
-function read() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE));
-    if (saved && validTimer(saved.timer)) {
-      memory = { timer: saved.timer, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {}, sound: saved.sound !== false };
-    }
-  } catch { /* A damaged or unavailable store does not stop the timer. */ }
-  return structuredClone(memory);
+function legacyRead() {
+  try { return JSON.parse(localStorage.getItem(STORAGE)) || {}; } catch { return {}; }
 }
-function persist(state) {
-  memory = state;
-  try { localStorage.setItem(STORAGE, JSON.stringify(state)); }
-  catch { $('#storage-error').hidden = false; $('#storage-error').textContent = 'Browser storage is unavailable. Keep this page open so your timer and unsaved tomatoes are not lost.'; }
-}
-async function locked(operation) {
-  if (navigator.locks) return navigator.locks.request('little-focus-timer', operation);
-  return operation();
-}
-function settle(state, now) {
-  const result = advance(state.timer, now);
-  state.timer = result.timer;
-  for (const event of result.events) {
-    if (event.type === 'work') {
-      const { type, ...record } = event;
-      state.pending[event.id] = record;
-    } else {
-      const { type, ...completed } = event;
-      const record = state.pending[event.id] || cloudData.pomodoroSessions?.[event.id] || completed;
-      state.pending[event.id] = { ...record, cycleCompletedAt: event.cycleCompletedAt };
-    }
-  }
-  return result.events;
+function initialState() {
+  const saved = legacyRead();
+  try { if (localStorage.getItem('little-focus-firebase-migrated-v1')) return { timer: freshTimer(), sound: true }; } catch { /* Firebase works without browser storage. */ }
+  return { timer: validTimer(saved.timer) ? saved.timer : freshTimer(), sound: saved.sound !== false };
 }
 function announce(events) {
   if (!events.length) return;
@@ -47,13 +22,26 @@ function announce(events) {
   if (memory.sound && document.visibilityState === 'visible') chime();
 }
 async function tick() {
-  await locked(() => {
-    const state = read(), events = settle(state, Date.now());
-    if (events.length) { persist(state); announce(events); }
-    renderTimer(state.timer);
-  });
+  const { timer, events } = advance(memory.timer, Date.now());
+  renderTimer(timer);
   if (lastDay !== dateKey(Date.now())) renderHistory();
+  if (cloud?.writable && !updating && !syncing) {
+    if (!validCloudState(cloudData.pomodoroState)) await update('initialize');
+    else if (events.length) await update('tick');
+  }
   void flush();
+}
+
+async function update(action, sound) {
+  if (!cloud?.writable || updating || syncing) return false;
+  updating = true;
+  const now = Date.now(), events = advance(memory.timer, now).events;
+  try {
+    const saved = await cloud.updateTimer({ action, now, revision: cloudData.pomodoroState?.revision || 0,
+      id: crypto.randomUUID(), sound, initial: action === 'initialize' ? initialState() : undefined });
+    if (saved) announce(events);
+    return saved;
+  } finally { updating = false; renderTimer(advance(memory.timer, Date.now()).timer); }
 }
 
 function renderTimer(timer) {
@@ -74,15 +62,35 @@ function renderTimer(timer) {
   $('#edge-label').textContent = complete ? 'READY WHEN YOU ARE.' : working ? 'BREATHE. BEGIN.' : 'STRETCH. STEP AWAY.';
   $('#start-label').textContent = running ? 'Pause' : timer.status === 'paused' ? 'Resume' : complete ? 'Start next focus' : 'Start focus';
   $('#start-icon').textContent = running ? 'Ⅱ' : '▶';
-  $('#reset').disabled = timer.status === 'ready';
+  const busy = updating || syncing || cloudStatus.busy;
+  const initializing = cloudStatus.ready && !validCloudState(cloudData.pomodoroState);
+  $('#start').disabled = Boolean(busy || initializing);
+  if (busy) $('#start-label').textContent = 'Saving…';
+  else if (initializing) $('#start-label').textContent = 'Loading…';
+  else if (!cloudStatus.signedIn) $('#start-label').textContent = 'Sign in to start';
+  else if (!cloud?.writable) $('#start-label').textContent = 'Reconnect';
+  $('#reset').disabled = timer.status === 'ready' || !cloud?.writable || busy;
+  $('#sound').disabled = !cloud?.writable || busy;
   $('#next-step').textContent = complete ? 'Your next 45 minutes start with you.' : working ? 'Next up: a 15-minute break, automatically.' : 'Next up: a fresh focus, when you’re ready.';
-  $('#sound').checked = memory.sound;
+  $('#sound').checked = requestedSound ?? memory.sound;
   if (lastPhase !== `${timer.phase}:${timer.status}`) { lastPhase = `${timer.phase}:${timer.status}`; renderHistory(); }
 }
 
 function pendingSessions() {
-  return Object.values(memory.pending).filter(session => !cloudData.pomodoroSessions?.[session.id]
-    || session.cycleCompletedAt && !cloudData.pomodoroSessions[session.id].cycleCompletedAt);
+  return Object.values(legacyRead().pending || {}).filter(session => {
+    try { calendarPatch({}, session); } catch { return false; }
+    return !cloudData.pomodoroSessions?.[session.id] || session.cycleCompletedAt && !cloudData.pomodoroSessions[session.id].cycleCompletedAt;
+  });
+}
+async function pruneLegacySession(session) {
+  const prune = () => {
+    const saved = legacyRead();
+    if (JSON.stringify(saved.pending?.[session.id]) === JSON.stringify(session)) {
+      delete saved.pending[session.id];
+      try { localStorage.setItem(STORAGE, JSON.stringify(saved)); } catch { /* Server IDs prevent repeat credit even if recovery storage is read-only. */ }
+    }
+  };
+  if (navigator.locks) await navigator.locks.request('little-focus-timer', prune); else prune();
 }
 function renderStatus() {
   const count = pendingSessions().length;
@@ -124,19 +132,15 @@ function renderHistory() {
   renderStatus();
 }
 async function flush() {
-  if (syncing || !cloud?.writable) return;
+  if (syncing || updating || !cloud?.writable || !validCloudState(cloudData.pomodoroState)) return;
   syncing = true;
   try {
     // Each ID is committed in a transaction; retries and other tabs cannot double count it.
     for (const session of pendingSessions()) {
       if (!cloud.writable || !await cloud.save(session)) break;
-      await locked(() => {
-        const state = read(), pending = state.pending[session.id];
-        if (pending && JSON.stringify(pending) === JSON.stringify(session)) delete state.pending[session.id];
-        persist(state);
-      });
+      await pruneLegacySession(session);
     }
-  } finally { syncing = false; renderStatus(); }
+  } finally { syncing = false; renderStatus(); renderTimer(advance(memory.timer, Date.now()).timer); }
 }
 function chime() {
   if (!audio || audio.state !== 'running') return;
@@ -152,24 +156,20 @@ function unlockAudio() {
 }
 $('#start').addEventListener('click', async () => {
   unlockAudio();
-  await locked(() => {
-    const state = read(), now = Date.now(), events = settle(state, now);
-    state.timer = toggle(state.timer, now, crypto.randomUUID());
-    persist(state); announce(events); renderTimer(state.timer);
-  });
-  void flush();
+  if (!cloud) { await loadCloud(); return; }
+  if (!cloud.writable) { await cloud.login(); return; }
+  if (!validCloudState(cloudData.pomodoroState)) { await update('initialize'); return; }
+  await update('toggle');
 });
 $('#reset').addEventListener('click', async () => {
-  await locked(() => {
-    const state = read(), events = settle(state, Date.now());
-    state.timer = freshTimer(); persist(state); announce(events); renderTimer(state.timer);
-    $('#announcement').textContent = 'Timer reset. Previously earned tomatoes are kept.';
-  });
+  if (await update('reset')) $('#announcement').textContent = 'Timer reset and saved to Firebase. Previously earned tomatoes are kept.';
 });
 $('#sound').addEventListener('change', async event => {
   const sound = event.target.checked;
   if (sound) unlockAudio();
-  await locked(() => { const state = read(); state.sound = sound; persist(state); });
+  requestedSound = sound;
+  try { await update('sound', sound); }
+  finally { requestedSound = undefined; renderTimer(advance(memory.timer, Date.now()).timer); }
 });
 $('#owner-login').addEventListener('click', async () => { if (cloud) { await cloud.login(); void flush(); } else await loadCloud(); });
 window.addEventListener('storage', event => { if (event.key === STORAGE) void tick(); });
@@ -177,10 +177,26 @@ document.addEventListener('visibilitychange', () => void tick());
 window.addEventListener('focus', () => void tick());
 async function loadCloud() {
   try {
-    const { connectCloud } = await import('./cloud.js');
-    cloud = connectCloud({ onData(data) { cloudData = data; renderHistory(); void flush(); }, onStatus(text, status) { cloudText = text; cloudStatus = status; renderStatus(); } });
-  } catch { cloudText = 'Calendar unavailable. Your timer still works. Reconnect to retry saving.'; renderStatus(); }
+    const { connectCloud } = await import('./cloud.js?v=firebase-2');
+    cloud = connectCloud({
+      onData(data) {
+        cloudData = data;
+        const saved = data.pomodoroState;
+        memory = validCloudState(saved) ? { timer: saved.timer, sound: saved.sound } : { timer: freshTimer(), sound: true };
+        if (validCloudState(saved)) { try { localStorage.setItem('little-focus-firebase-migrated-v1', 'true'); } catch { /* Firebase remains authoritative. */ } }
+        for (const session of Object.values(legacyRead().pending || {})) {
+          const confirmed = data.pomodoroSessions?.[session?.id];
+          if (confirmed && (!session.cycleCompletedAt || confirmed.cycleCompletedAt)) void pruneLegacySession(session);
+        }
+        renderTimer(advance(memory.timer, Date.now()).timer); renderHistory();
+      },
+      onStatus(text, status) {
+        cloudText = text; cloudStatus = status; renderStatus(); renderTimer(advance(memory.timer, Date.now()).timer);
+        if (status.ready && !status.busy) queueMicrotask(() => void tick());
+      },
+    });
+  } catch { cloudText = 'Firebase unavailable. Reconnect to load your saved timer.'; renderStatus(); }
 }
-read(); renderTimer(memory.timer); renderHistory();
+renderTimer(memory.timer); renderHistory();
 void tick(); setInterval(() => void tick(), 500);
 void loadCloud();

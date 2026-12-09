@@ -4,7 +4,7 @@ export const dateKey = timestamp => {
   const d = new Date(timestamp);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-export const freshTimer = () => ({ phase: 'work', status: 'ready', remaining: WORK, deadline: null, id: null });
+export const freshTimer = () => ({ phase: 'work', status: 'ready', remaining: WORK, deadline: null, id: null, workCompletedAt: null });
 export function validTimer(value) {
   return value && ['work', 'break'].includes(value.phase) && ['ready', 'running', 'paused', 'complete'].includes(value.status)
     && Number.isFinite(value.remaining) && value.remaining >= 0 && value.remaining <= (value.phase === 'work' ? WORK : BREAK)
@@ -60,4 +60,32 @@ export function calendarPatch(current, session) {
       pomodoroCycles: count('pomodoroCycles') + (addCycle ? 1 : 0),
     } },
   };
+}
+
+export function validCloudState(value) {
+  return value && Number.isSafeInteger(value.revision) && value.revision > 0
+    && validTimer(value.timer) && typeof value.sound === 'boolean';
+}
+
+// The timer transition and any earned tomato are one atomic Firestore write.
+// A stale device must reload the current revision before changing the timer.
+export function timerPatch(current, { revision, action, now, id, sound, initial }) {
+  const saved = current.pomodoroState;
+  if (saved && !validCloudState(saved)) throw new Error('Invalid saved timer');
+  if ((saved?.revision || 0) !== revision) {
+    throw Object.assign(new Error('Timer changed on another device'), { code: 'state-conflict' });
+  }
+  const previous = saved || { timer: validTimer(initial?.timer) ? initial.timer : freshTimer(), sound: initial?.sound !== false };
+  const { timer, events } = advance(previous.timer, now);
+  const next = { timer, sound: previous.sound };
+  if (action === 'toggle') next.timer = toggle(timer, now, id);
+  else if (action === 'reset') next.timer = freshTimer();
+  else if (action === 'sound') next.sound = sound === true;
+  else if (action !== 'initialize' && action !== 'tick') throw new Error('Invalid timer action');
+  if (!validTimer(next.timer)) throw new Error('Invalid timer');
+  if (action === 'tick' && !events.length) return null;
+  const sessions = {};
+  for (const { type, ...event } of events) sessions[event.id] = { ...sessions[event.id], ...event };
+  const session = Object.values(sessions)[0];
+  return { ...(session ? calendarPatch(current, session) : {}), pomodoroState: { ...next, revision: revision + 1 } };
 }

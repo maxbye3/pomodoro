@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WORK, BREAK, freshTimer, validTimer, toggle, advance, remainingTime, colorLevel, calendarPatch, dateKey } from '../timer.js';
+import { WORK, BREAK, freshTimer, validTimer, toggle, advance, remainingTime, colorLevel, calendarPatch, dateKey, timerPatch } from '../timer.js';
 const start = new Date(2026, 11, 8, 12).getTime();
 const running = () => toggle(freshTimer(), start, 'session-1');
 const session = { id: 'session-1', completedAt: start + WORK, date: dateKey(start + WORK), workMinutes: 45 };
@@ -52,4 +52,31 @@ test('transaction patch counts each tomato once and preserves unrelated calendar
 test('reject invalid persisted timer and session values', () => {
   assert.ok(!validTimer({ ...running(), remaining: -1 })); assert.ok(!validTimer({ ...running(), id: '../bad' }));
   assert.throws(() => calendarPatch({}, { ...session, workMinutes: 10 }));
+});
+
+test('Firebase state transition saves the timer, tomato and cycle atomically', () => {
+  const initial = timerPatch({}, { revision: 0, action: 'initialize', now: start });
+  assert.equal(initial.pomodoroState.revision, 1);
+  const started = timerPatch(initial, { revision: 1, action: 'toggle', now: start, id: 'atomic' });
+  const finished = timerPatch(started, { revision: 2, action: 'tick', now: start + WORK + BREAK });
+  assert.equal(finished.pomodoroState.timer.status, 'complete');
+  assert.equal(finished.dailyCounts[dateKey(start)].pomodoroMinutes, 45);
+  assert.equal(finished.dailyCounts[dateKey(start)].pomodoroCycles, 1);
+  assert.equal(finished.stamps.pomodoro[dateKey(start)], true);
+  assert.equal(timerPatch(finished, { revision: 3, action: 'tick', now: start + 10 * WORK }), null);
+});
+
+test('stale device actions cannot overwrite a newer Firebase timer', () => {
+  const current = { pomodoroState: { timer: running(), sound: false, revision: 7 } };
+  assert.throws(() => timerPatch(current, { revision: 6, action: 'reset', now: start }), { code: 'state-conflict' });
+  const next = timerPatch(current, { revision: 7, action: 'sound', sound: true, now: start });
+  assert.equal(next.pomodoroState.sound, true);assert.equal(next.pomodoroState.revision, 8);
+  assert.deepEqual(current.pomodoroState.timer, running());
+});
+
+test('reset atomically preserves work earned at the boundary and sound preference', () => {
+  const current = { pomodoroState: { timer: running(), sound: false, revision: 1 } };
+  const next = timerPatch(current, { revision: 1, action: 'reset', now: start + WORK });
+  assert.deepEqual(next.pomodoroState.timer, freshTimer());assert.equal(next.pomodoroState.sound, false);
+  assert.equal(next.dailyCounts[dateKey(start)].pomodoroMinutes, 45);
 });
