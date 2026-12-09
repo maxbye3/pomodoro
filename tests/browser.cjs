@@ -79,26 +79,30 @@ async function expectTime(page, clock) { await page.waitForFunction(clock => doc
     await action(page, '#start'); assert.equal(db.data.pomodoroState.timer.status, 'paused');
     await page.clock.fastForward(10 * 60000); await expectTime(page, '22:30');
     await action(page, '#start'); await page.clock.fastForward(WORK / 2);
-    await page.waitForFunction(() => document.querySelector('#tomato-count').textContent === '1'); await ready(page);
+    await page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroMinutes === 45); await ready(page);
     await expectTime(page, '15:00');
     assert.equal(db.data.pomodoroState.timer.phase, 'break');
     assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes, 45);
     assert.equal(db.data.dailyCounts['2026-12-08'].kanji, 8); assert.equal(db.data.stamps.kanji['2026-12-08'], true); assert.equal(db.data.capsules.rewards.keep, true);
     // Clear browser storage: Firebase must restore both timer and preference by itself.
-    await page.uncheck('#sound'); await ready(page); assert.equal(db.data.pomodoroState.sound, false);
+    db.data.pomodoroState.sound = false; db.version++; await page.evaluate(() => window.testRefresh()); await ready(page);
     await page.evaluate(() => localStorage.clear()); await page.reload(); await ready(page); await expectTime(page, '15:00');
-    assert.equal(await page.locator('#sound').isChecked(), false);
+    assert.equal(db.data.pomodoroState.sound, false);
     await page.clock.fastForward(BREAK / 2); await expectTime(page, '07:30');
     assert.equal(await page.locator('#timer-face').evaluate(e => e.style.getPropertyValue('--tint')), '0.5');
     await page.clock.fastForward(BREAK / 2);
-    await page.waitForFunction(() => document.querySelector('#cycle-count').textContent === '1'); await ready(page);
+    await page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroCycles === 1); await ready(page);
     assert.equal(db.data.pomodoroState.timer.status, 'complete');
     await page.clock.fastForward(10 * WORK); assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes, 45);
     await action(page, '#reset'); assert.equal(db.data.pomodoroState.timer.status, 'ready');
-    await expectTime(page, '45:00'); assert.equal(await page.locator('#tomato-count').textContent(), '1');
+    await expectTime(page, '45:00'); assert.equal(db.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
     for (const width of [320,390,768,1280]) {
       await page.setViewportSize({width,height:900});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Overflow at ${width}`);
+      assert.equal(await page.locator('button:visible').count(), 2);
+      assert.equal(await page.locator('header, nav, h1, h2, aside, footer').count(), 0);
+      assert.equal((await page.locator('.timer-face').innerText()).trim(), '45:00');
+      await page.screenshot({path:`.checks/minimal-${width}.png`});
     }
     assert.deepEqual(app.errors, []); await app.context.close();
     console.log('PASS: start/pause/resume/reset, atomic tomatoes and full cycles, color levels, Firebase-only reload/preferences, calendar preservation, mobile layouts.');
@@ -132,12 +136,12 @@ async function expectTime(page, clock) { await page.waitForFunction(clock => doc
     await rejected.page.click('#start');
     await rejected.page.waitForFunction(() => document.querySelector('#save-status').textContent.includes('denied'));
     assert.equal(rejectedDB.data.pomodoroState.timer.status, 'ready'); await expectTime(rejected.page, '45:00');
-    rejectedDB.denyWrites=false; await action(rejected.page, '#owner-login'); await action(rejected.page, '#start');
+    rejectedDB.denyWrites=false; await action(rejected.page, '#start'); await action(rejected.page, '#start');
     await rejected.context.setOffline(true); await rejected.page.clock.fastForward(WORK+BREAK);
     await expectTime(rejected.page, '00:00');
     assert.equal(rejectedDB.data.dailyCounts, undefined); assert.equal(rejectedDB.data.pomodoroState.timer.status, 'running');
     await rejected.context.setOffline(false);
-    await rejected.page.waitForFunction(() => document.querySelector('#cycle-count').textContent === '1'); await ready(rejected.page);
+    await rejected.page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroCycles === 1); await ready(rejected.page);
     assert.equal(rejectedDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
     assert.equal(Object.keys(rejectedDB.data.pomodoroSessions).length,1);
     assert.deepEqual(rejected.errors, []); await rejected.context.close();
@@ -146,7 +150,7 @@ async function expectTime(page, clock) { await page.waitForFunction(clock => doc
     const legacyID='legacy-tomato';
     const legacySession={id:legacyID,date:'2026-12-08',completedAt:START.getTime()-60000,workMinutes:45};
     const legacyDB=database(), legacy=await setup(browser,legacyDB,{legacy:{timer:{phase:'break',status:'paused',remaining:BREAK,deadline:null,id:legacyID,workCompletedAt:legacySession.completedAt},sound:false,pending:{[legacyID]:legacySession}}});
-    await legacy.page.waitForFunction(() => document.querySelector('#tomato-count').textContent === '1'); await ready(legacy.page);
+    await legacy.page.waitForFunction(async () => (await window.testRead()).data.dailyCounts?.['2026-12-08']?.pomodoroMinutes === 45); await ready(legacy.page);
     assert.equal(legacyDB.data.pomodoroState.timer.phase,'break'); assert.equal(legacyDB.data.pomodoroState.sound,false);
     assert.equal(legacyDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
     const authoritative=structuredClone(legacyDB.data.pomodoroState);

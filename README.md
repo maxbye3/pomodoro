@@ -3,15 +3,15 @@
 A Flat UI Pomodoro timer for [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/). Matches Little List’s Lato type, teal/navy palette and flat cards. Static HTML, CSS and JavaScript; no build step.
 
 - 45 minutes of focus drains and fades the teal panel. The following 15-minute break automatically fills it back up. Start the next focus manually.
-- Pause/resume, reset and an optional gentle chime. Reset never removes previously earned tomatoes.
+- The page shows only the timer, Start focus and Reset. Start also handles pause/resume and Firebase sign-in or reconnection. A gentle chime follows the saved preference. Reset never removes previously earned tomatoes.
 - Absolute deadlines survive background tabs, sleep and reload. The same Firebase timer is restored on every signed-in device. Closing the page does not pause it. Elapsed time can complete the current cycle, but never creates extra cycles.
 - One completed work session earns one tomato and 0.75 focus hours. A full work + break cycle increments the full cycle count. Break time is excluded from focus hours. Sessions belong to the local date on which the work finished, including a break that crosses midnight.
 
 ## Firebase is authoritative
 
-Uses Firebase project `maxbye-b0852`, the verified owner `maxbye@gmail.com`, and document `calendar/calendar`. On the same domain, Firebase remembers the account used by `/cal/` and `/japanese/`. Use **I am max · Sign in** or **Sign in to start** when needed. Signed-out pages cannot read private history or start an unsaved timer. Existing calendar owner rules apply; no new public write access is needed.
+Uses Firebase project `maxbye-b0852`, the verified owner `maxbye@gmail.com`, and document `calendar/calendar`. On the same domain, Firebase remembers the account used by `/cal/` and `/japanese/`. Use **Sign in to start** when needed. Signed-out pages cannot read private history or start an unsaved timer. Existing calendar owner rules apply; no new public write access is needed.
 
-Start, pause, resume, reset and sound preferences save automatically in server-confirmed transactions. Firebase snapshots update other devices. Revisions prevent a stale device from silently overwriting a newer timer. Work and break transitions update the timer, session records, tomato stamps and hour totals in the same transaction. Session IDs prevent duplicate credit when multiple devices observe the same deadline.
+Start, pause, resume and reset save automatically in server-confirmed transactions. Firebase snapshots update other devices. Revisions prevent a stale device from silently overwriting a newer timer. Work and break transitions update the timer, session records, tomato stamps and hour totals in the same transaction. Session IDs prevent duplicate credit when multiple devices observe the same deadline.
 
 Offline, the last confirmed timer continues visually from its saved deadline. Start/pause/reset/preferences wait for a connection. Completed time appears in saved totals after reconnection and server confirmation. Rejected writes preserve the confirmed timer and display an error; **Reconnect** retries. No action reports a successful save from browser storage.
 

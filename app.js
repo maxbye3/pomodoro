@@ -1,11 +1,10 @@
-import { freshTimer, validTimer, validCloudState, calendarPatch, remainingTime, advance, colorLevel, dateKey } from './timer.js?v=firebase-2';
+import { freshTimer, validTimer, validCloudState, calendarPatch, remainingTime, advance, colorLevel } from './timer.js?v=firebase-2';
 
 const $ = selector => document.querySelector(selector);
 const STORAGE = 'little-focus-v1';
 let memory = { timer: freshTimer(), sound: true };
-let cloudData = {}, cloud, syncing = false, updating = false, audio, lastDay, lastPhase, requestedSound;
+let cloudData = {}, cloud, syncing = false, updating = false, audio;
 let cloudText = 'Connecting to Firebase…', cloudStatus = {};
-const hours = minutes => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(minutes / 60);
 
 function legacyRead() {
   try { return JSON.parse(localStorage.getItem(STORAGE)) || {}; } catch { return {}; }
@@ -24,7 +23,6 @@ function announce(events) {
 async function tick() {
   const { timer, events } = advance(memory.timer, Date.now());
   renderTimer(timer);
-  if (lastDay !== dateKey(Date.now())) renderHistory();
   if (cloud?.writable && !updating && !syncing) {
     if (!validCloudState(cloudData.pomodoroState)) await update('initialize');
     else if (events.length) await update('tick');
@@ -54,12 +52,6 @@ function renderTimer(timer) {
   const level = colorLevel(timer, now);
   $('#timer-face').style.setProperty('--level', `${level * 100}%`);
   $('#timer-face').style.setProperty('--tint', level);
-  $('#work-tab').classList.toggle('current', working);
-  $('#break-tab').classList.toggle('current', !working);
-  $('#timer-heading').textContent = complete ? 'A little work. A proper rest.' : timer.status === 'paused' ? 'A moment on pause' : working ? 'A little space to focus' : 'A little time for you';
-  $('#phase-caption').textContent = complete ? 'One full cycle. Come back when you’re ready.' : timer.status === 'paused' ? 'Take your time. Your timer will wait.' : working ? 'The color slowly fades down as you work.' : 'The color fills back up as you recharge.';
-  $('#face-tag').textContent = complete ? 'CYCLE COMPLETE · NICELY DONE' : timer.status === 'paused' ? 'PAUSED · NO RUSH' : working ? '45 MINUTES · ONE THING' : '15 MINUTES · NO THING';
-  $('#edge-label').textContent = complete ? 'READY WHEN YOU ARE.' : working ? 'BREATHE. BEGIN.' : 'STRETCH. STEP AWAY.';
   $('#start-label').textContent = running ? 'Pause' : timer.status === 'paused' ? 'Resume' : complete ? 'Start next focus' : 'Start focus';
   $('#start-icon').textContent = running ? 'Ⅱ' : '▶';
   const busy = updating || syncing || cloudStatus.busy;
@@ -70,10 +62,7 @@ function renderTimer(timer) {
   else if (!cloudStatus.signedIn) $('#start-label').textContent = 'Sign in to start';
   else if (!cloud?.writable) $('#start-label').textContent = 'Reconnect';
   $('#reset').disabled = timer.status === 'ready' || !cloud?.writable || busy;
-  $('#sound').disabled = !cloud?.writable || busy;
-  $('#next-step').textContent = complete ? 'Your next 45 minutes start with you.' : working ? 'Next up: a 15-minute break, automatically.' : 'Next up: a fresh focus, when you’re ready.';
-  $('#sound').checked = requestedSound ?? memory.sound;
-  if (lastPhase !== `${timer.phase}:${timer.status}`) { lastPhase = `${timer.phase}:${timer.status}`; renderHistory(); }
+
 }
 
 function pendingSessions() {
@@ -95,41 +84,6 @@ async function pruneLegacySession(session) {
 function renderStatus() {
   const count = pendingSessions().length;
   $('#save-status').textContent = count ? `${count} tomato${count === 1 ? '' : 'es'} waiting to sync. ${cloudText}` : cloudText;
-  $('#owner-login').textContent = cloudStatus.signedIn ? 'I am max · Reconnect' : 'I am max · Sign in';
-}
-function renderHistory() {
-  const now = new Date(), today = dateKey(now);
-  lastDay = today;
-  const counts = cloudData.dailyCounts || {};
-  const total = counts[today] || {};
-  $('#today-date').textContent = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  $('#tomato-count').textContent = Math.floor((total.pomodoroMinutes || 0) / 45);
-  $('#focus-hours').textContent = hours(total.pomodoroMinutes || 0);
-  $('#cycle-count').textContent = total.pomodoroCycles || 0;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
-  let minutes = 0;
-  $('#week').replaceChildren();
-  for (let index = 0; index < 7; index++) {
-    const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index), key = dateKey(day);
-    const amount = counts[key]?.pomodoroMinutes || 0, tomatoes = Math.floor(amount / 45);
-    minutes += amount;
-    const cell = document.createElement('div');
-    cell.className = 'week-day' + (key === today ? ' today' : '');
-    cell.dataset.date = key;
-    cell.setAttribute('aria-label', `${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}: ${tomatoes} tomatoes, ${hours(amount)} focus hours`);
-    if (key === today) cell.setAttribute('aria-current', 'date');
-    const label = document.createElement('span'); label.className = 'day-name';
-    label.textContent = `${day.toLocaleDateString('en-GB', { weekday: 'short' })} ${day.getDate()}`;
-    const result = document.createElement('span'); result.className = 'day-result';
-    if (tomatoes) {
-      const img = document.createElement('img'); img.src = 'assets/tomato.svg'; img.alt = '';
-      result.append(img, document.createTextNode(`×${tomatoes}`));
-    } else { result.textContent = '—'; result.classList.add('day-empty'); }
-    const detail = document.createElement('span'); detail.className = 'day-hours'; detail.textContent = amount ? `${hours(amount)} h` : ' ';
-    cell.append(label, result, detail); $('#week').append(cell);
-  }
-  $('#week-total').textContent = `${hours(minutes)} focus hours this week`;
-  renderStatus();
 }
 async function flush() {
   if (syncing || updating || !cloud?.writable || !validCloudState(cloudData.pomodoroState)) return;
@@ -164,14 +118,6 @@ $('#start').addEventListener('click', async () => {
 $('#reset').addEventListener('click', async () => {
   if (await update('reset')) $('#announcement').textContent = 'Timer reset and saved to Firebase. Previously earned tomatoes are kept.';
 });
-$('#sound').addEventListener('change', async event => {
-  const sound = event.target.checked;
-  if (sound) unlockAudio();
-  requestedSound = sound;
-  try { await update('sound', sound); }
-  finally { requestedSound = undefined; renderTimer(advance(memory.timer, Date.now()).timer); }
-});
-$('#owner-login').addEventListener('click', async () => { if (cloud) { await cloud.login(); void flush(); } else await loadCloud(); });
 window.addEventListener('storage', event => { if (event.key === STORAGE) void tick(); });
 document.addEventListener('visibilitychange', () => void tick());
 window.addEventListener('focus', () => void tick());
@@ -188,7 +134,7 @@ async function loadCloud() {
           const confirmed = data.pomodoroSessions?.[session?.id];
           if (confirmed && (!session.cycleCompletedAt || confirmed.cycleCompletedAt)) void pruneLegacySession(session);
         }
-        renderTimer(advance(memory.timer, Date.now()).timer); renderHistory();
+        renderTimer(advance(memory.timer, Date.now()).timer); renderStatus();
       },
       onStatus(text, status) {
         cloudText = text; cloudStatus = status; renderStatus(); renderTimer(advance(memory.timer, Date.now()).timer);
@@ -197,6 +143,6 @@ async function loadCloud() {
     });
   } catch { cloudText = 'Firebase unavailable. Reconnect to load your saved timer.'; renderStatus(); }
 }
-renderTimer(memory.timer); renderHistory();
+renderTimer(memory.timer); renderStatus();
 void tick(); setInterval(() => void tick(), 500);
 void loadCloud();
