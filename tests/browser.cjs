@@ -98,11 +98,37 @@ async function expectTime(page, clock) { await page.waitForFunction(clock => doc
     for(const width of [320,390,768,1280]){
       await page.setViewportSize({width,height:900});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-      assert.equal(await page.locator('button:visible').count(),2);
+      assert.equal(await page.locator('button:visible').count(),3);
       assert.equal(await page.locator('header,nav,h1,h2,aside,footer').count(),0);
     }
     assert.deepEqual(app.errors,[]);await app.context.close();
     console.log('PASS: zero countdown/start/pause/reset/45-minute writes or periodic reads; one save after 45 + 15; gong/vibration once; calendar preserved; minimal mobile UI intact.');
+
+    const manualDB=database(),manual=await setup(browser,manualDB);
+    await action(manual.page,'#add-sprint');
+    await waitDatabase(manualDB,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===1);
+    await ready(manual.page);await expectTime(manual.page,'45:00');
+    assert.equal(manualDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,45);
+    assert.equal(manualDB.data.pomodoroState,undefined);
+    await action(manual.page,'#start');
+    const timerBefore=await manual.page.evaluate(()=>JSON.parse(localStorage.getItem('little-focus-rounds-v3')).timer);
+    await manual.context.setOffline(true);
+    await action(manual.page,'#add-sprint');
+    assert.equal(manualDB.writes,1);
+    assert.deepEqual(await manual.page.evaluate(()=>JSON.parse(localStorage.getItem('little-focus-rounds-v3')).timer),timerBefore);
+    manualDB.denyReads=true;
+    await manual.context.setOffline(false);
+    await manual.page.reload();await ready(manual.page);
+    assert.equal(manualDB.writes,1);
+    manualDB.denyReads=false;
+    await manual.context.setOffline(true);await manual.context.setOffline(false);
+    await waitDatabase(manualDB,data=>data.dailyCounts?.['2026-12-08']?.pomodoroCycles===2);
+    await ready(manual.page);
+    assert.equal(manualDB.data.dailyCounts['2026-12-08'].pomodoroMinutes,90);
+    assert.equal(manualDB.writes,2);
+    await manual.page.reload();await ready(manual.page);assert.equal(manualDB.writes,2);
+    assert.deepEqual(manual.errors,[]);await manual.context.close();
+    console.log('PASS: manual sprints save once, preserve the timer, and survive offline reload and reconnect.');
 
     const sleepDB=database(),sleep=await setup(browser,sleepDB);
     await action(sleep.page,'#start');

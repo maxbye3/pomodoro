@@ -1,4 +1,4 @@
-import { freshTimer, validTimer, validCloudState, completedRound, remainingTime, advance, toggle, colorLevel } from './timer.js?v=rounds-3';
+import { freshTimer, validTimer, validCloudState, completedRound, manualRound, remainingTime, advance, toggle, colorLevel } from './timer.js?v=manual-1';
 import { createAlerts } from './alerts.js?v=rounds-3';
 
 const $ = selector => document.querySelector(selector);
@@ -113,6 +113,20 @@ $('#start').addEventListener('click', async () => {
   void audioReady.then(() => alerts.schedule(memory.timer));
   void flush();
 });
+$('#add-sprint').addEventListener('click', async () => {
+  if (!cloud) { await loadCloud(); return; }
+  if (!cloudStatus.signedIn) { await cloud.login(); return; }
+  if (!cloudStatus.ready && navigator.onLine) void cloud.login();
+  await locked(() => {
+    if (!initialized) initializeFromCloud(cloudData);
+    const state = read();
+    const session = manualRound(Date.now(), crypto.randomUUID());
+    state.pending[session.id] = session;
+    persist(state); renderStatus();
+    $('#announcement').textContent = 'Sprint added. 45 focus minutes queued for today.';
+  });
+  void flush();
+});
 $('#reset').addEventListener('click', async () => {
   await locked(() => {
     const state = read(), result = settle(state, Date.now());
@@ -131,7 +145,7 @@ window.addEventListener('focus', () => {
 });
 async function loadCloud() {
   try {
-    const { connectCloud } = await import('./cloud.js?v=rounds-3');
+    const { connectCloud } = await import('./cloud.js?v=manual-1');
     cloud = connectCloud({
       onData(data) { cloudData = data; initializeFromCloud(data); renderStatus(); },
       onStatus(text, status) {

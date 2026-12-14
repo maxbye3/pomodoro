@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WORK, BREAK, freshTimer, validTimer, toggle, advance, remainingTime, colorLevel, calendarPatch, dateKey, roundPatch, completedRound } from '../timer.js';
+import { WORK, BREAK, freshTimer, validTimer, toggle, advance, remainingTime, colorLevel, calendarPatch, dateKey, roundPatch, completedRound, manualRound } from '../timer.js';
 const start = new Date(2026, 11, 8, 12).getTime();
 const running = () => toggle(freshTimer(), start, 'session-1');
 const session = { id: 'session-1', completedAt: start + WORK, date: dateKey(start + WORK), workMinutes: 45 };
@@ -74,4 +74,18 @@ test('finishing an older already-saved work session only adds its missing cycle'
   const patch = roundPatch(current, { ...session, cycleCompletedAt: session.completedAt + BREAK + 60000 });
   assert.equal(patch.dailyCounts[session.date].pomodoroMinutes, 45);
   assert.equal(patch.dailyCounts[session.date].pomodoroCycles, 1);
+});
+
+test('manual sprint credits today once without replacing the cloud timer', () => {
+  const sprint = manualRound(start, 'external-1');
+  assert.ok(completedRound(sprint));
+  const current = { pomodoroState: { revision: 3, timer: running(), sound: true } };
+  const patch = roundPatch(current, sprint);
+  assert.equal(sprint.date, dateKey(start));
+  assert.equal(patch.dailyCounts[sprint.date].pomodoroMinutes, 45);
+  assert.equal(patch.dailyCounts[sprint.date].pomodoroCycles, 1);
+  assert.equal(patch.stamps.pomodoro[sprint.date], true);
+  assert.equal(patch.pomodoroState, undefined);
+  assert.equal(roundPatch({ ...current, ...patch }, sprint), null);
+  assert.equal(completedRound({ ...sprint, manual: false }), false);
 });

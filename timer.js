@@ -67,16 +67,22 @@ export function validCloudState(value) {
     && validTimer(value.timer) && typeof value.sound === 'boolean';
 }
 
-export function completedRound(session) {
-  try { calendarPatch({}, session); } catch { return false; }
-  return Number.isFinite(session.cycleCompletedAt) && session.cycleCompletedAt >= session.completedAt + BREAK;
+export function manualRound(now, id) {
+  return { id, date: dateKey(now), completedAt: now, cycleCompletedAt: now, workMinutes: 45, manual: true };
 }
 
-// Only a full 45-minute focus + 15-minute break can produce a Firebase patch.
+export function completedRound(session) {
+  try { calendarPatch({}, session); } catch { return false; }
+  return Number.isFinite(session.cycleCompletedAt) && (session.manual === true
+    ? session.cycleCompletedAt === session.completedAt
+    : session.cycleCompletedAt >= session.completedAt + BREAK);
+}
+
+// Timed rounds require a full 45 + 15 minutes; manual entries record external sprints.
 export function roundPatch(current, session) {
   if (!completedRound(session)) throw new Error('Round is not complete');
   const patch = calendarPatch(current, session);
-  if (!patch) return null;
+  if (!patch || session.manual === true) return patch;
   return { ...patch, pomodoroState: {
     revision: (Number.isSafeInteger(current.pomodoroState?.revision) ? current.pomodoroState.revision : 0) + 1,
     timer: { phase: 'break', status: 'complete', remaining: 0, deadline: null, id: session.id, workCompletedAt: session.completedAt },

@@ -1,6 +1,8 @@
 # Little Focus
 
-A minimal Flat UI Pomodoro timer at [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/): the timer, Start/Pause/Resume and Reset.
+A minimal Flat UI Pomodoro timer at [maxbye.co/pomodoro/](https://maxbye.co/pomodoro/): the timer, Start/Pause/Resume, Reset and +1 sprint.
+
+“+1 sprint” records an externally completed sprint for today: one tomato, 45 focus minutes and one cycle. It leaves the local timer and last saved cloud timer unchanged. Manual entries use the same durable offline queue and idempotent saves as timed rounds. If signed out, the first click signs in; click again to add the sprint.
 
 ## Timing and alerts
 
@@ -9,9 +11,9 @@ A minimal Flat UI Pomodoro timer at [maxbye.co/pomodoro/](https://maxbye.co/pomo
 - Start unlocks audio and schedules a gentle seven-second synthesized gong at the work deadline using the audio clock. A short double vibration is attempted when the 45-minute work period ends. Pause and Reset cancel a scheduled gong; Resume reschedules it from the new deadline. A handled work alert is remembered to prevent repeats on reload.
 - Mobile OS restrictions still apply. A browser may suspend audio or JavaScript with the screen locked; the pending gong catches up when the page can resume. Vibration depends on hardware and browser support, and may be rejected while hidden. This static website cannot guarantee a native lock-screen alarm. See [MDN audio interruption](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state) and [Vibration API support](https://developer.mozilla.org/en-US/docs/Web/API/Vibration_API).
 
-## Save only completed rounds to Firebase
+## Save completed rounds to Firebase
 
-**One Firebase write after the entire 45 + 15 minute round.** Opening, signing in, starting, ticking, pausing, resuming, resetting and finishing the work portion do not write to Firebase. There is no periodic Firebase polling or calendar listener. Reads happen on owner sign-in/reconnection and when confirming a completed-round transaction.
+**One Firebase write after the entire 45 + 15 minute round, or for each manually added sprint.** Opening, signing in, starting, ticking, pausing, resuming, resetting and finishing the work portion do not write to Firebase. There is no periodic Firebase polling or calendar listener. Reads happen on owner sign-in/reconnection and when confirming a completed-round transaction.
 
 The active timer and pending completed rounds live in browser storage `little-focus-rounds-v3`. This enables screen-lock and reload recovery without cloud writes during a round. Active timers are local to this browser; completed history is shared through Firebase and the calendar. The v1 recovery record is left intact. On upgrade, a valid existing cloud timer or old local timer can be restored once when no v3 timer exists, without writing an initialization record.
 

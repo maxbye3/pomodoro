@@ -7,8 +7,8 @@
   <meta name="description" content="45 minutes to focus. 15 minutes to recharge. A little timer with tomato stamps for your calendar.">
   <title>Little Focus · Pomodoro</title>
   <link rel="icon" href="assets/tomato.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=minimal-1">
-  <script type="module" src="app.js?v=rounds-3"></script>
+  <link rel="stylesheet" href="style.css?v=manual-1">
+  <script type="module" src="app.js?v=manual-1"></script>
 </head>
 <body>
   <main class="shell">
@@ -20,6 +20,7 @@
       <div class="timer-controls">
         <button class="btn btn-primary" id="start" type="button" aria-describedby="save-status"><span id="start-icon" aria-hidden="true">▶</span> <span id="start-label">Start focus</span></button>
         <button class="btn btn-quiet" id="reset" type="button" disabled>Reset</button>
+        <button class="btn btn-quiet" id="add-sprint" type="button" aria-describedby="save-status">+1 sprint</button>
       </div>
       <p class="sr-only" id="announcement" role="status" aria-live="polite"></p>
       <p class="sr-only" id="save-status" role="status">Connecting…</p>

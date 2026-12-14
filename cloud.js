@@ -1,7 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import { getFirestore, doc, runTransaction, serverTimestamp, getDocFromServer } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import { roundPatch } from './timer.js?v=rounds-3';
+import { roundPatch } from './timer.js?v=manual-1';
 
 export function connectCloud({ onData, onStatus }) {
   const app = initializeApp({ apiKey: 'AIzaSyAYu4teVOnU2Hzg_ImPRGxMIiCu7gMOwQg', authDomain: 'maxbye-b0852.firebaseapp.com', projectId: 'maxbye-b0852', storageBucket: 'maxbye-b0852.firebasestorage.app', messagingSenderId: '57012876259', appId: '1:57012876259:web:c028eede6f0ddaa015a6d6' });
