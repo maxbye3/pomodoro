@@ -3,8 +3,8 @@
 @font-face { font-family:Lato; src:url('assets/fonts/lato-black.woff') format('woff'); font-weight:900; font-display:swap; }
 :root { --navy:#34495e; --dark:#2c3e50; --teal:#1abc9c; --paper:#ecf0f1; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--paper); color:var(--navy); font:16px/1.5 Lato,Arial,sans-serif; }
-.shell { min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:24px 16px; }
+body { margin:0; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; background:var(--paper); color:var(--navy); font:16px/1.5 Lato,Arial,sans-serif; }
+.shell { flex:1; display:grid; place-items:center; padding:24px 16px; }
 .timer-card { width:min(100%,600px); min-width:0; background:white; border-radius:6px; overflow:hidden; }
 .timer-face { height:clamp(280px,55dvh,480px); background:#eff9f7; position:relative; isolation:isolate; display:grid; place-items:center; overflow:hidden; }
 .color-fill { position:absolute; inset:auto 0 0; height:var(--level); background:var(--teal); opacity:calc(.25 + var(--tint)*.75); z-index:-1; transition:height 1s linear,opacity 1s linear; }

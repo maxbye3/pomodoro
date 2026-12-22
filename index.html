@@ -9,8 +9,17 @@
   <link rel="icon" href="assets/tomato.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css?v=manual-1">
   <script type="module" src="app.js?v=manual-1"></script>
+<link rel="stylesheet" href="app-switcher.css">
 </head>
 <body>
+  <nav class="app-switcher" aria-label="Apps">
+    <a href="https://maxbye3.github.io/Todos/" aria-label="Todos" title="Todos"><svg aria-hidden="true"><use href="app-switcher.svg#todos"></use></svg></a>
+    <a href="https://maxbye.co/cal/" aria-label="Calendar" title="Calendar"><svg aria-hidden="true"><use href="app-switcher.svg#cal"></use></svg></a>
+    <a href="https://maxbye.co/health/" aria-label="Health" title="Health"><svg aria-hidden="true"><use href="app-switcher.svg#health"></use></svg></a>
+    <a href="https://maxbye.co/solar/" aria-label="Solar" title="Solar"><svg aria-hidden="true"><use href="app-switcher.svg#solar"></use></svg></a>
+    <a href="https://maxbye.co/japanese/" aria-label="Japanese" title="Japanese"><svg aria-hidden="true"><use href="app-switcher.svg#japanese"></use></svg></a>
+  </nav>
+
   <main class="shell">
     <section class="timer-card" aria-label="Pomodoro timer">
       <div class="timer-face" id="timer-face" style="--level:100%;--tint:1">
